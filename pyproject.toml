@@ -16,7 +16,11 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Typing :: Typed",
 ]
-dependencies = []
+keywords = ["timestamp", "epoch", "iso8601", "data-quality", "jsonl"]
+dependencies = ["tzdata; sys_platform == 'win32'"]
+
+[project.scripts]
+timestamp-audit = "timestamp_audit._cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]

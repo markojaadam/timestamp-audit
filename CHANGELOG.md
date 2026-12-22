@@ -4,4 +4,5 @@ This project follows [Semantic Versioning](https://semver.org). Before 1.0, mino
 
 ## 0.1.0 - unreleased
 
-- Initial release.
+- Initial release: `audit()`, `TimestampReport`, `FieldReport`, `LimitExceeded` and the
+  `timestamp-audit` command for JSONL input.
