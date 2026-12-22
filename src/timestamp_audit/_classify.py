@@ -13,6 +13,19 @@ EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
 _NUMERIC = re.compile(r"-?\d+(\.\d+)?", re.ASCII)
 _ISO_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+# fromisoformat also accepts stray characters, a sign or a digit as the date/time separator
+# (so that "2024-01-01+01:00" reads as 01:00) and forms that vary between Python versions.
+# Date-times must have this shape before they are parsed.
+_ISO_DATETIME = re.compile(
+    r"""
+    \d{4}-\d{2}-\d{2}
+    [^0-9+\-\x00]                                      # separator
+    (?:[01]\d|2[0-3])
+    (?: (?: :\d{2} (?: :\d{2} (?:[.,]\d+)? )? ) | (?: \d{2} (?: \d{2} (?:[.,]\d+)? )? ) )?
+    (?: \ ? (?: Z | [+-]\d{2} (?: :?[0-5]\d (?: :?[0-5]\d (?:[.,]\d+)? )? )? ) )?
+    """,
+    re.ASCII | re.VERBOSE,
+)
 # (category, decimal exponent of one unit in seconds)
 _UNITS = (("epoch_s", 0), ("epoch_ms", -3), ("epoch_us", -6))
 
@@ -82,9 +95,11 @@ class Classifier:
                 day = date.fromisoformat(value)
                 parsed = datetime(day.year, day.month, day.day)
                 category = "iso_date"
-            else:
+            elif _ISO_DATETIME.fullmatch(value):
                 parsed = datetime.fromisoformat(value)
                 category = "iso_naive" if parsed.utcoffset() is None else "iso_aware"
+            else:
+                return Outcome("invalid")
         except ValueError:
             return Outcome("invalid")
         aware = category == "iso_aware"

@@ -50,10 +50,10 @@ output. `--min-date` and `--max-date` need `Z` or an offset, for example `1970-0
 |---|---|
 | 0 | Report written |
 | 1 | `--fail-on-mixed` was given and at least one field is mixed |
-| 2 | Usage error, unreadable input, or record limit exceeded |
+| 2 | Usage error, unreadable input, unwritable output (such as a closed pipe), record limit exceeded, or internal error |
 
 Lines that are not UTF-8 JSON objects, and lines longer than 1,000,000 bytes, are counted in
-`malformed_lines` and skipped. Blank lines are ignored. A leading byte order mark is removed.
+`malformed_lines` and skipped. So are lines that Python's `json` module cannot load, such as\nextremely deep nesting or integers beyond the interpreter's digit limit (4300 by default). Blank lines are ignored. A leading byte order mark is removed.
 
 ## Library
 
@@ -86,6 +86,10 @@ Each record gets exactly one category per field.
   Such strings are also counted in `numeric_strings`, so `"20240101"` is a number, not a date.
 * Strings that start with `YYYY-MM-DD` are parsed with the standard library `fromisoformat`
   methods. Naive and date-only values are compared with the range as if they were UTC.
+* A date-time is `YYYY-MM-DD`, one separator character (not a digit, `+`, `-` or NUL), then
+  `HH`, `HH:MM`, `HH:MM:SS` (or without colons), optional fraction on the seconds, and an optional
+  `Z` or numeric offset, with at most one space before it. Hours are `00`-`23`. Anything else is
+  `invalid`, so `2024-01-01+01:00` is not read as 01:00.
 * A date range that includes 1970-01-01 makes many numbers ambiguous. With
   `min_date=1960-01-01Z`, `-100` fits all three units.
 
@@ -111,7 +115,7 @@ Each record gets exactly one category per field.
 | `earliest`, `latest` | UTC range of unambiguous epoch and aware values, else `null` |
 | `examples` | Zero-based record indexes for `epoch_ambiguous`, `out_of_range`, `invalid`, and for every category when `mixed` |
 
-Reports contain no record values. They do contain the field paths you passed. On the command line,
+Reports do not copy record values, but `earliest` and `latest` are the extreme instants found in\nthe data, normalized to UTC. Reports also contain the field paths you passed. On the command line,
 record indexes count parsed records only, so they differ from line numbers after a blank or
 malformed line.
 
@@ -122,7 +126,7 @@ malformed line.
 * No universal unit inference: units are decided only by the date range, and only seconds,
   milliseconds and microseconds are considered.
 * No locale date formats.
-* What `fromisoformat` accepts can differ slightly between Python versions.
+* Parsing relies on `fromisoformat`, whose behavior can differ between Python versions.
 * DST results depend on the installed time zone database.
 
 ## Alternatives

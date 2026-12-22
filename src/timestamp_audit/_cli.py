@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime
 from typing import IO, Any
@@ -30,11 +31,13 @@ class _Reader:
         # Room for the line, "\r\n" and a byte order mark.
         limit = MAX_LINE_BYTES + 5
         while line := self._stream.readline(limit):
+            # A full read without a newline is only the start of a longer line.
+            truncated = len(line) == limit and not line.endswith(b"\n")
             if first:
                 line = line.removeprefix(b"\xef\xbb\xbf")
                 first = False
             content = line.rstrip(b"\r\n")
-            if len(content) > MAX_LINE_BYTES:
+            if truncated or len(content) > MAX_LINE_BYTES:
                 while line and not line.endswith(b"\n"):
                     line = self._stream.readline(limit)
                 self.malformed += 1
@@ -55,6 +58,8 @@ class _Reader:
 @contextmanager
 def _open(name: str) -> Iterator[IO[bytes]]:
     if name == "-":
+        if sys.stdin is None:
+            raise OSError("standard input is closed")
         yield sys.stdin.buffer
     else:
         with open(name, "rb") as stream:
@@ -88,10 +93,47 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _discard(stream: IO[str] | None) -> None:
+    """Point a broken stream at devnull so that the flush at exit cannot fail again."""
+    if stream is None:
+        return
+    with suppress(OSError, ValueError):
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, stream.fileno())
+        finally:
+            os.close(devnull)
+
+
+def _fail(message: str) -> int:
+    if sys.stderr is not None:  # print(file=None) would write to standard output
+        try:
+            print(f"timestamp-audit: error: {message}", file=sys.stderr, flush=True)
+        except OSError:
+            _discard(sys.stderr)
+    return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line interface and return its exit code."""
+    try:
+        return _run(argv)
+    except Exception as error:  # an internal error must not look like a finding (exit 1)
+        return _fail(f"internal error ({type(error).__name__})")
+
+
+def _run(argv: Sequence[str] | None) -> int:
     parser = _parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as stop:  # --help or a usage error
+        try:
+            if sys.stdout is not None:
+                sys.stdout.flush()
+        except OSError:
+            _discard(sys.stdout)
+            raise SystemExit(2) from stop
+        raise
     bounds: dict[str, Any] = {
         name: value
         for name, value in (("min_date", args.min_date), ("max_date", args.max_date))
@@ -102,13 +144,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             reader = _Reader(stream)
             report = audit(reader, args.field, timezone=args.timezone, **bounds)
     except OSError:
-        print("timestamp-audit: error: cannot read input", file=sys.stderr)
-        return 2
+        return _fail("cannot read input")
     except ValueError as error:  # includes LimitExceeded
-        print(f"timestamp-audit: error: {error}", file=sys.stderr)
-        return 2
+        return _fail(str(error))
     report = replace(report, malformed_lines=reader.malformed)
-    sys.stdout.flush()
-    sys.stdout.buffer.write(f"{report.to_json()}\n".encode())
-    sys.stdout.buffer.flush()
+    if sys.stdout is None:
+        return _fail("cannot write output")
+    try:
+        sys.stdout.flush()
+        sys.stdout.buffer.write(f"{report.to_json()}\n".encode())
+        sys.stdout.buffer.flush()
+    except OSError:
+        _discard(sys.stdout)
+        return _fail("cannot write output")
     return int(args.fail_on_mixed and any(f.mixed for f in report.fields.values()))

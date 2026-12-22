@@ -355,7 +355,7 @@ wheels = [
 
 [[package]]
 name = "timestamp-audit"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },
