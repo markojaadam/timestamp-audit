@@ -6,8 +6,6 @@ One field often carries ISO 8601 strings, epoch seconds and epoch milliseconds, 
 time zones. `timestamp-audit` classifies every value of a field and reports what it finds. It does
 not convert values, and it reports ambiguity instead of coercing it.
 
-Status: pre-release.
-
 ## Install
 
     pip install timestamp-audit
